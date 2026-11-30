@@ -609,7 +609,10 @@ class V4ManifestReader extends CloseableGroup implements CloseableIterable<Track
     /** Return a set of table field IDs for which stats are needed. */
     private Set<Integer> statsFieldIds() {
       Set<Integer> filterFieldIds =
-          Binder.boundReferences(tableSchema.asStruct(), rowFilter, caseSensitive);
+          Sets.union(
+              Binder.boundReferences(tableSchema.asStruct(), rowFilter, caseSensitive),
+              // REF-IMPL: always project stats-only fields rather than only those the filter uses
+              StatsUtil.statsOnlyFieldIds(tableSchema));
       return requestedStatsFieldIds != null
           ? Sets.union(filterFieldIds, requestedStatsFieldIds)
           : filterFieldIds;
