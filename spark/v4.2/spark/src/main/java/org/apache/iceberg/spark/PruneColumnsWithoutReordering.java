@@ -45,6 +45,7 @@ import org.apache.spark.sql.types.IntegerType$;
 import org.apache.spark.sql.types.LongType$;
 import org.apache.spark.sql.types.MapType;
 import org.apache.spark.sql.types.NullType$;
+import org.apache.spark.sql.types.StringType;
 import org.apache.spark.sql.types.StringType$;
 import org.apache.spark.sql.types.StructField;
 import org.apache.spark.sql.types.StructType;
@@ -161,9 +162,11 @@ public class PruneColumnsWithoutReordering extends TypeUtil.CustomOrderSchemaVis
 
       // must be a projected element type, create a new list
       if (list.isElementOptional()) {
-        return Types.ListType.ofOptional(list.elementId(), elementType);
+        return Types.ListType.ofOptional(list.elementId(), elementType)
+            .withElementCollation(list.elementCollation());
       } else {
-        return Types.ListType.ofRequired(list.elementId(), elementType);
+        return Types.ListType.ofRequired(list.elementId(), elementType)
+            .withElementCollation(list.elementCollation());
       }
     } finally {
       this.current = requestedArray;
@@ -188,9 +191,11 @@ public class PruneColumnsWithoutReordering extends TypeUtil.CustomOrderSchemaVis
       }
 
       if (map.isValueOptional()) {
-        return Types.MapType.ofOptional(map.keyId(), map.valueId(), map.keyType(), valueType);
+        return Types.MapType.ofOptional(map.keyId(), map.valueId(), map.keyType(), valueType)
+            .withValueCollation(map.valueCollation());
       } else {
-        return Types.MapType.ofRequired(map.keyId(), map.valueId(), map.keyType(), valueType);
+        return Types.MapType.ofRequired(map.keyId(), map.valueId(), map.keyType(), valueType)
+            .withValueCollation(map.valueCollation());
       }
     } finally {
       this.current = requestedMap;
@@ -271,7 +276,8 @@ public class PruneColumnsWithoutReordering extends TypeUtil.CustomOrderSchemaVis
           .put(TypeID.TIMESTAMP, ImmutableSet.of(TimestampType$.class, TimestampNTZType$.class))
           .put(TypeID.DECIMAL, ImmutableSet.of(DecimalType.class))
           .put(TypeID.UUID, ImmutableSet.of(StringType$.class))
-          .put(TypeID.STRING, ImmutableSet.of(StringType$.class))
+          // collated strings are StringType instances, not the StringType$ singleton
+          .put(TypeID.STRING, ImmutableSet.of(StringType$.class, StringType.class))
           .put(TypeID.FIXED, ImmutableSet.of(BinaryType$.class))
           .put(TypeID.BINARY, ImmutableSet.of(BinaryType$.class))
           .put(TypeID.GEOMETRY, ImmutableSet.of(GeometryType.class))

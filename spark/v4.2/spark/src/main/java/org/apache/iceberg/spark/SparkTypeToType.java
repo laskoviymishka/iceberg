@@ -111,7 +111,8 @@ class SparkTypeToType extends SparkTypeVisitor<Type> {
               .isOptional(field.nullable())
               .withId(id)
               .withName(field.name())
-              .ofType(type);
+              .ofType(type)
+              .withCollation(SparkCollations.toIceberg(field.dataType()));
 
       if (field.getComment().isDefined()) {
         fieldBuilder.withDoc(field.getComment().get());
@@ -135,20 +136,24 @@ class SparkTypeToType extends SparkTypeVisitor<Type> {
 
   @Override
   public Type array(ArrayType array, Type elementType) {
-    if (array.containsNull()) {
-      return Types.ListType.ofOptional(getNextId(), elementType);
-    } else {
-      return Types.ListType.ofRequired(getNextId(), elementType);
-    }
+    Types.ListType list =
+        array.containsNull()
+            ? Types.ListType.ofOptional(getNextId(), elementType)
+            : Types.ListType.ofRequired(getNextId(), elementType);
+    return list.withElementCollation(SparkCollations.toIceberg(array.elementType()));
   }
 
   @Override
   public Type map(MapType map, Type keyType, Type valueType) {
-    if (map.valueContainsNull()) {
-      return Types.MapType.ofOptional(getNextId(), getNextId(), keyType, valueType);
-    } else {
-      return Types.MapType.ofRequired(getNextId(), getNextId(), keyType, valueType);
+    if (SparkCollations.isCollated(map.keyType())) {
+      throw new UnsupportedOperationException("Map keys cannot have a collation: " + map);
     }
+
+    Types.MapType result =
+        map.valueContainsNull()
+            ? Types.MapType.ofOptional(getNextId(), getNextId(), keyType, valueType)
+            : Types.MapType.ofRequired(getNextId(), getNextId(), keyType, valueType);
+    return result.withValueCollation(SparkCollations.toIceberg(map.valueType()));
   }
 
   @Override

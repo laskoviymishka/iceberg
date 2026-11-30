@@ -178,6 +178,13 @@ public class Spark3Util {
             DOT.join(update.fieldNames()),
             update.newDataType());
         pendingUpdate.updateColumn(DOT.join(update.fieldNames()), newType.asPrimitiveType());
+        if (update.newDataType() instanceof org.apache.spark.sql.types.StringType) {
+          // ALTER COLUMN ... TYPE STRING COLLATE x: a metadata-only collation change
+          org.apache.iceberg.collation.CollationName collation =
+              SparkCollations.toIceberg(update.newDataType());
+          pendingUpdate.updateColumnCollation(
+              DOT.join(update.fieldNames()), collation != null ? collation.toString() : null);
+        }
 
       } else if (change instanceof TableChange.UpdateColumnComment) {
         TableChange.UpdateColumnComment update = (TableChange.UpdateColumnComment) change;
@@ -565,7 +572,8 @@ public class Spark3Util {
 
     Preconditions.checkArgument(
         !options.containsKey(SparkReadOptions.LEGACY_AS_OF_TIMESTAMP),
-        "Time travel option `%s` (in millis) is no longer supported, use Spark built-in `%s` instead (properly formatted timestamp)",
+        "Time travel option `%s` (in millis) is no longer supported, use Spark built-in `%s`"
+            + " instead (properly formatted timestamp)",
         SparkReadOptions.LEGACY_AS_OF_TIMESTAMP,
         SparkReadOptions.TIMESTAMP_AS_OF);
 
@@ -723,6 +731,10 @@ public class Spark3Util {
       } else if (term instanceof UnboundTransform) {
         UnboundTransform<?, ?> transform = (UnboundTransform<?, ?>) term;
         return transform.transform().toString() + "(" + transform.ref().name() + ")";
+      } else if (term instanceof org.apache.iceberg.expressions.UnboundCollate) {
+        org.apache.iceberg.expressions.UnboundCollate<?> collate =
+            (org.apache.iceberg.expressions.UnboundCollate<?>) term;
+        return "collate(" + collate.ref().name() + ", " + collate.collation() + ")";
       } else {
         throw new UnsupportedOperationException("Cannot convert term to SQL: " + term);
       }
@@ -776,8 +788,8 @@ public class Spark3Util {
     Preconditions.checkArgument(
         catalogPlugin instanceof HasIcebergCatalog,
         String.format(
-            "Cannot load Iceberg catalog from catalog %s because it does not contain an Iceberg Catalog. "
-                + "Actual Class: %s",
+            "Cannot load Iceberg catalog from catalog %s because it does not contain an Iceberg"
+                + " Catalog. Actual Class: %s",
             catalogName, catalogPlugin.getClass().getName()));
     return ((HasIcebergCatalog) catalogPlugin).icebergCatalog();
   }
