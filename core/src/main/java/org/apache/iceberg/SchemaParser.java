@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import org.apache.iceberg.collation.CollationName;
 import org.apache.iceberg.expressions.Expressions;
 import org.apache.iceberg.expressions.Literal;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
@@ -59,6 +60,10 @@ public class SchemaParser {
   private static final String REQUIRED = "required";
   private static final String ELEMENT_REQUIRED = "element-required";
   private static final String VALUE_REQUIRED = "value-required";
+  private static final String COLLATION = "collation";
+  private static final String ELEMENT_COLLATION = "element-collation";
+  private static final String VALUE_COLLATION = "value-collation";
+  private static final String KEY_COLLATION = "key-collation";
 
   private static void toJson(Types.StructType struct, JsonGenerator generator) throws IOException {
     toJson(struct, null, null, generator);
@@ -93,6 +98,10 @@ public class SchemaParser {
         generator.writeStringField(DOC, field.doc());
       }
 
+      if (field.collation() != null) {
+        generator.writeStringField(COLLATION, field.collation().toString());
+      }
+
       if (field.initialDefault() != null) {
         generator.writeFieldName(INITIAL_DEFAULT);
         SingleValueParser.toJson(field.type(), field.initialDefault(), generator);
@@ -119,6 +128,9 @@ public class SchemaParser {
     generator.writeFieldName(ELEMENT);
     toJson(list.elementType(), generator);
     generator.writeBooleanField(ELEMENT_REQUIRED, !list.isElementOptional());
+    if (list.elementCollation() != null) {
+      generator.writeStringField(ELEMENT_COLLATION, list.elementCollation().toString());
+    }
 
     generator.writeEndObject();
   }
@@ -136,6 +148,9 @@ public class SchemaParser {
     generator.writeFieldName(VALUE);
     toJson(map.valueType(), generator);
     generator.writeBooleanField(VALUE_REQUIRED, !map.isValueOptional());
+    if (map.valueCollation() != null) {
+      generator.writeStringField(VALUE_COLLATION, map.valueCollation().toString());
+    }
 
     generator.writeEndObject();
   }
@@ -246,6 +261,7 @@ public class SchemaParser {
               .withDoc(doc)
               .withInitialDefault(initialDefault)
               .withWriteDefault(writeDefault)
+              .withCollation(JsonUtil.getStringOrNull(COLLATION, field))
               .build());
     }
 
@@ -257,11 +273,12 @@ public class SchemaParser {
     Type elementType = typeFromJson(JsonUtil.get(ELEMENT, json));
     boolean isRequired = JsonUtil.getBool(ELEMENT_REQUIRED, json);
 
-    if (isRequired) {
-      return Types.ListType.ofRequired(elementId, elementType);
-    } else {
-      return Types.ListType.ofOptional(elementId, elementType);
-    }
+    Types.ListType list =
+        isRequired
+            ? Types.ListType.ofRequired(elementId, elementType)
+            : Types.ListType.ofOptional(elementId, elementType);
+    return list.withElementCollation(
+        CollationName.parseNullable(JsonUtil.getStringOrNull(ELEMENT_COLLATION, json)));
   }
 
   private static Types.MapType mapFromJson(JsonNode json) {
@@ -272,12 +289,15 @@ public class SchemaParser {
     Type valueType = typeFromJson(JsonUtil.get(VALUE, json));
 
     boolean isRequired = JsonUtil.getBool(VALUE_REQUIRED, json);
+    Preconditions.checkArgument(
+        !json.has(KEY_COLLATION), "Cannot parse map: map keys cannot have a collation: %s", json);
 
-    if (isRequired) {
-      return Types.MapType.ofRequired(keyId, valueId, keyType, valueType);
-    } else {
-      return Types.MapType.ofOptional(keyId, valueId, keyType, valueType);
-    }
+    Types.MapType map =
+        isRequired
+            ? Types.MapType.ofRequired(keyId, valueId, keyType, valueType)
+            : Types.MapType.ofOptional(keyId, valueId, keyType, valueType);
+    return map.withValueCollation(
+        CollationName.parseNullable(JsonUtil.getStringOrNull(VALUE_COLLATION, json)));
   }
 
   public static Schema fromJson(JsonNode json) {
