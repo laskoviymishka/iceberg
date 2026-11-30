@@ -58,12 +58,22 @@ public class BoundSetPredicate<T> extends BoundPredicate<T> {
   public boolean test(T value) {
     switch (op()) {
       case IN:
-        return value != null && literalSet.contains(value);
+        return value != null && contains(value);
       case NOT_IN:
-        return value == null || !literalSet.contains(value);
+        return value == null || !contains(value);
       default:
         throw new IllegalStateException("Invalid operation for BoundSetPredicate: " + op());
     }
+  }
+
+  private boolean contains(T value) {
+    if (term() instanceof BoundCollate) {
+      // sets compare bytes; collated membership compares under the collation
+      java.util.Comparator<T> comparator = ((BoundCollate<T>) term()).comparator();
+      return literalSet.stream().anyMatch(lit -> comparator.compare(lit, value) == 0);
+    }
+
+    return literalSet.contains(value);
   }
 
   @Override

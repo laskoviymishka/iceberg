@@ -20,9 +20,15 @@ package org.apache.iceberg.expressions;
 
 import static org.apache.iceberg.expressions.Expressions.rewriteNot;
 
+import java.util.List;
+import java.util.Objects;
+import org.apache.iceberg.CollationStatsFields;
 import org.apache.iceberg.ContentStats;
 import org.apache.iceberg.FieldStats;
 import org.apache.iceberg.Schema;
+import org.apache.iceberg.StatsField;
+import org.apache.iceberg.collation.CollationName;
+import org.apache.iceberg.collation.Collations;
 import org.apache.iceberg.variants.Variant;
 import org.apache.iceberg.variants.VariantObject;
 
@@ -44,6 +50,7 @@ import org.apache.iceberg.variants.VariantObject;
  */
 public class InclusiveStatsEvaluator {
   private final Expression expr;
+  private final List<StatsField> statsFields;
 
   public InclusiveStatsEvaluator(Schema schema, Expression unbound) {
     this(schema, unbound, true);
@@ -51,6 +58,7 @@ public class InclusiveStatsEvaluator {
 
   public InclusiveStatsEvaluator(Schema schema, Expression unbound, boolean caseSensitive) {
     this.expr = Binder.bind(schema.asStruct(), rewriteNot(unbound), caseSensitive);
+    this.statsFields = CollationStatsFields.fromStatsSchema(schema);
   }
 
   /**
@@ -157,6 +165,82 @@ public class InclusiveStatsEvaluator {
       }
 
       return null;
+    }
+
+    @Override
+    protected <T> T collateLowerBound(BoundCollate<T> bound) {
+      return collateBound(bound, true);
+    }
+
+    @Override
+    protected <T> T collateUpperBound(BoundCollate<T> bound) {
+      return collateBound(bound, false);
+    }
+
+    /**
+     * Returns a collation bound usable at the reader's version: one written at that version, or one
+     * written at another version when the reuse policy accepts the file's code-point range.
+     */
+    private <T> T collateBound(BoundCollate<T> bound, boolean lower) {
+      CollationName collation = bound.collation();
+      // only bounds for the field's current collation are valid; byte-order bounds never are
+      if (!bound.isFieldCollation() || !Collations.isSupported(collation)) {
+        return null;
+      }
+
+      int sourceId = bound.ref().fieldId();
+      List<StatsField.CollationValue> candidates =
+          CollationStatsFields.collationValues(statsFields, sourceId, collation);
+      if (candidates.isEmpty()) {
+        return null;
+      }
+
+      String readerVersion = Collations.version(collation);
+      Integer minCodePoint = null;
+      Integer maxCodePoint = null;
+      boolean codePointsLoaded = false;
+      T otherVersionBound = null;
+      for (StatsField.CollationValue candidate : candidates) {
+        FieldStats<T> fieldStats = stats.statsFor(candidate.fieldId());
+        T value =
+            fieldStats == null ? null : lower ? fieldStats.lowerBound() : fieldStats.upperBound();
+        if (value == null) {
+          continue;
+        }
+
+        if (Objects.equals(candidate.version(), readerVersion)) {
+          return value;
+        }
+
+        if (otherVersionBound == null) {
+          if (!codePointsLoaded) {
+            minCodePoint = codePoint(sourceId, StatsField.CodePoint.Kind.MIN, true);
+            maxCodePoint = codePoint(sourceId, StatsField.CodePoint.Kind.MAX, false);
+            codePointsLoaded = true;
+          }
+
+          if (Collations.reusePolicy()
+              .canUse(collation, candidate.version(), readerVersion, minCodePoint, maxCodePoint)) {
+            otherVersionBound = value;
+          }
+        }
+      }
+
+      return otherVersionBound;
+    }
+
+    private Integer codePoint(int sourceId, StatsField.CodePoint.Kind kind, boolean lower) {
+      StatsField.CodePoint field = CollationStatsFields.codePoint(statsFields, sourceId, kind);
+      if (field == null) {
+        return null;
+      }
+
+      FieldStats<Integer> fieldStats = stats.statsFor(field.fieldId());
+      if (fieldStats == null) {
+        return null;
+      }
+
+      return lower ? fieldStats.lowerBound() : fieldStats.upperBound();
     }
   }
 }

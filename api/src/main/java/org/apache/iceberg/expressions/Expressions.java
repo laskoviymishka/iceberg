@@ -106,6 +106,15 @@ public class Expressions {
     return new UnboundExtract<>(ref(name), path, type);
   }
 
+  /**
+   * A string field compared under a collation. Predicates on this term compare under the collation
+   * and prune only with collation bounds; predicates on the plain field compare UTF-8 bytes.
+   */
+  public static <T> UnboundTerm<T> collate(String name, String collation) {
+    return new UnboundCollate<>(
+        ref(name), org.apache.iceberg.collation.CollationName.parse(collation));
+  }
+
   public static <T> UnboundPredicate<T> isNull(String name) {
     return new UnboundPredicate<>(Expression.Operation.IS_NULL, ref(name));
   }

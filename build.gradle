@@ -998,6 +998,8 @@ project(':iceberg-parquet') {
       exclude group: 'org.codehaus.jackson'
     }
 
+    // collation tests compare with ICU, which iceberg-core does not ship
+    testImplementation libs.icu4j
     testImplementation project(path: ':iceberg-api', configuration: 'testArtifacts')
     testImplementation project(path: ':iceberg-core', configuration: 'testArtifacts')
   }

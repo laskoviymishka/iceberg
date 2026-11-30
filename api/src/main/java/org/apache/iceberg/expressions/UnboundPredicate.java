@@ -174,6 +174,11 @@ public class UnboundPredicate<T> extends Predicate<T, UnboundTerm<T>>
           "Term for STARTS_WITH or NOT_STARTS_WITH must produce a string: %s: %s",
           boundTerm,
           boundTerm.type());
+      // collation order does not keep prefixes together, so there is no collated prefix test
+      ValidationException.check(
+          !(boundTerm instanceof BoundCollate),
+          "Cannot bind STARTS_WITH or NOT_STARTS_WITH to a collated term: %s",
+          boundTerm);
     }
 
     Literal<T> lit = literal().to(boundTerm.type());
@@ -207,6 +212,10 @@ public class UnboundPredicate<T> extends Predicate<T, UnboundTerm<T>>
       }
     }
 
+    if (boundTerm instanceof BoundCollate) {
+      lit = ((BoundCollate<T>) boundTerm).collated(lit);
+    }
+
     // TODO: translate truncate(col) == value to startsWith(value)
     return new BoundLiteralPredicate<>(op(), boundTerm, lit);
   }
@@ -238,6 +247,11 @@ public class UnboundPredicate<T> extends Predicate<T, UnboundTerm<T>>
         default:
           throw new ValidationException("Operation must be IN or NOT_IN");
       }
+    }
+
+    if (boundTerm instanceof BoundCollate) {
+      BoundCollate<T> collate = (BoundCollate<T>) boundTerm;
+      convertedLiterals = Lists.newArrayList(Lists.transform(convertedLiterals, collate::collated));
     }
 
     Set<T> literalSet = setOf(convertedLiterals);

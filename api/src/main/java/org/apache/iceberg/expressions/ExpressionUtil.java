@@ -244,6 +244,12 @@ public class ExpressionUtil {
       return ((NamedReference<?>) term).name();
     } else if (term instanceof BoundReference) {
       return ((BoundReference<?>) term).name();
+    } else if (term instanceof UnboundCollate) {
+      UnboundCollate<?> collate = (UnboundCollate<?>) term;
+      return "collate(" + describe(collate.ref()) + ", " + collate.collation() + ")";
+    } else if (term instanceof BoundCollate) {
+      BoundCollate<?> collate = (BoundCollate<?>) term;
+      return "collate(" + describe(collate.ref()) + ", " + collate.collation() + ")";
     } else {
       throw new UnsupportedOperationException("Unsupported term: " + term);
     }
@@ -255,6 +261,9 @@ public class ExpressionUtil {
       return Expressions.transform(bound.ref().name(), bound.transform());
     } else if (term instanceof BoundReference) {
       return Expressions.ref(((BoundReference<T>) term).name());
+    } else if (term instanceof BoundCollate) {
+      BoundCollate<T> collate = (BoundCollate<T>) term;
+      return Expressions.collate(collate.ref().name(), collate.collation().toString());
     }
 
     throw new UnsupportedOperationException("Cannot unbind unsupported term: " + term);

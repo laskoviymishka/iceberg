@@ -22,10 +22,32 @@ import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import org.apache.iceberg.collation.CollationName;
+import org.apache.iceberg.types.Types;
 
 /** Lookups for the stats-only fields that hold collation and code-point bounds. */
 public class CollationStatsFields {
+  /** Name prefix of the synthetic stats-only fields in a stats schema. */
+  public static final String STATS_ONLY_FIELD_PREFIX = "_stats_field_";
+
   private CollationStatsFields() {}
+
+  /**
+   * Returns the stats-only fields carried by a stats schema (see {@code
+   * StatsUtil.withStatsFields}).
+   *
+   * <p>REF-IMPL: evaluators receive a schema, not table metadata, so each synthetic field carries
+   * its stats-field JSON as its doc.
+   */
+  public static List<StatsField> fromStatsSchema(Schema statsSchema) {
+    List<StatsField> fields = new java.util.ArrayList<>();
+    for (Types.NestedField field : statsSchema.columns()) {
+      if (field.name().startsWith(STATS_ONLY_FIELD_PREFIX) && field.doc() != null) {
+        fields.add(StatsFieldParser.fromJson(field.doc()));
+      }
+    }
+
+    return fields;
+  }
 
   /** Returns the {@code collation-value} field for a source, collation and version, or null. */
   public static StatsField.CollationValue collationValue(

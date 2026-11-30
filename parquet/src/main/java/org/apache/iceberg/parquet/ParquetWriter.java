@@ -24,6 +24,9 @@ import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
+import org.apache.iceberg.CollationMetrics;
+import org.apache.iceberg.FieldMetrics;
 import org.apache.iceberg.Metrics;
 import org.apache.iceberg.MetricsConfig;
 import org.apache.iceberg.Schema;
@@ -160,8 +163,26 @@ class ParquetWriter<T> implements FileAppender<T>, Closeable {
   public Metrics metrics() {
     Preconditions.checkState(closed, "Cannot return metrics for unclosed writer");
     if (writer != null) {
-      return ParquetMetrics.metrics(
-          schema, parquetSchema, metricsConfig, writer.getFooter(), model.metrics());
+      // collation bounds belong to stats-only field IDs; keep them away from the column's own
+      // byte-order bounds, which ParquetMetrics merges by field ID
+      List<FieldMetrics<?>> fieldMetrics = model.metrics().collect(Collectors.toList());
+      List<CollationMetrics.FieldMetricsForCollation> collationMetrics =
+          fieldMetrics.stream()
+              .filter(CollationMetrics.FieldMetricsForCollation.class::isInstance)
+              .map(CollationMetrics.FieldMetricsForCollation.class::cast)
+              .collect(Collectors.toList());
+      Metrics metrics =
+          ParquetMetrics.metrics(
+              schema,
+              parquetSchema,
+              metricsConfig,
+              writer.getFooter(),
+              fieldMetrics.stream()
+                  .filter(m -> !(m instanceof CollationMetrics.FieldMetricsForCollation)));
+      return CollationMetrics.addTo(
+          metrics,
+          collationMetrics,
+          sourceId -> conf.get(CollationMetrics.WRITE_PROPERTY_PREFIX + sourceId));
     }
     return EMPTY_METRICS;
   }
