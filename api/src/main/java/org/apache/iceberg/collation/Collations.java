@@ -34,6 +34,8 @@ public class Collations {
       "org.apache.iceberg.collation.IcuCollationProvider";
 
   private static volatile CollationProvider provider = null;
+  private static volatile CollationBoundsReusePolicy reusePolicy =
+      CollationBoundsReusePolicy.asciiOnly();
 
   private Collations() {}
 
@@ -54,6 +56,15 @@ public class Collations {
     synchronized (Collations.class) {
       provider = newProvider;
     }
+  }
+
+  /** The policy readers use to decide whether bounds from another version can prune. */
+  public static CollationBoundsReusePolicy reusePolicy() {
+    return reusePolicy;
+  }
+
+  public static void setReusePolicy(CollationBoundsReusePolicy newPolicy) {
+    reusePolicy = newPolicy != null ? newPolicy : CollationBoundsReusePolicy.asciiOnly();
   }
 
   public static boolean isSupported(CollationName collation) {

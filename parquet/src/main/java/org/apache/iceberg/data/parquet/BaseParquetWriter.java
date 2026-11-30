@@ -20,7 +20,10 @@ package org.apache.iceberg.data.parquet;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import org.apache.iceberg.collation.CollationName;
+import org.apache.iceberg.collation.Collations;
 import org.apache.iceberg.parquet.ParquetValueWriter;
 import org.apache.iceberg.parquet.ParquetValueWriters;
 import org.apache.iceberg.parquet.ParquetVariantVisitor;
@@ -28,6 +31,7 @@ import org.apache.iceberg.parquet.TypeWithSchemaVisitor;
 import org.apache.iceberg.parquet.VariantWriterBuilder;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
+import org.apache.iceberg.types.TypeUtil;
 import org.apache.iceberg.types.Types;
 import org.apache.parquet.column.ColumnDescriptor;
 import org.apache.parquet.schema.GroupType;
@@ -37,6 +41,25 @@ import org.apache.parquet.schema.PrimitiveType;
 import org.apache.parquet.schema.Type;
 
 abstract class BaseParquetWriter<T> {
+  private Map<Integer, CollationName> collations = Map.of();
+
+  private static Map<Integer, CollationName> collationsById(Types.StructType struct) {
+    if (struct == null) {
+      return Map.of();
+    }
+
+    Map<Integer, CollationName> result = new java.util.HashMap<>();
+    TypeUtil.indexById(struct)
+        .forEach(
+            (id, field) -> {
+              if (field.collation() != null
+                  && field.collation().needsCollationBounds()
+                  && Collations.isSupported(field.collation())) {
+                result.put(id, field.collation());
+              }
+            });
+    return result;
+  }
 
   protected ParquetValueWriter<T> createWriter(MessageType type) {
     return createWriter(null, type);
@@ -44,6 +67,7 @@ abstract class BaseParquetWriter<T> {
 
   @SuppressWarnings("unchecked")
   protected ParquetValueWriter<T> createWriter(Types.StructType struct, MessageType type) {
+    this.collations = collationsById(struct);
     return (ParquetValueWriter<T>)
         TypeWithSchemaVisitor.visit(struct, type, new WriteBuilder(type));
   }
@@ -137,7 +161,11 @@ abstract class BaseParquetWriter<T> {
         Optional<ParquetValueWriter<?>> writer =
             logicalType.accept(new LogicalTypeWriterVisitor(desc));
         if (writer.isPresent()) {
-          return writer.get();
+          CollationName collation =
+              primitive.getId() != null ? collations.get(primitive.getId().intValue()) : null;
+          return collation != null
+              ? ParquetValueWriters.collated(writer.get(), primitive.getId().intValue(), collation)
+              : writer.get();
         }
       }
 

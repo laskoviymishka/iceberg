@@ -63,6 +63,19 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
     return null;
   }
 
+  /**
+   * Return a lower bound of a string field under a collation, or null if none is usable. Must never
+   * return the field's byte-order bound.
+   */
+  protected <T> T collateLowerBound(BoundCollate<T> bound) {
+    return null;
+  }
+
+  /** Return an upper bound of a string field under a collation, or null if none is usable. */
+  protected <T> T collateUpperBound(BoundCollate<T> bound) {
+    return null;
+  }
+
   @Override
   public Boolean alwaysTrue() {
     return ROWS_MIGHT_MATCH; // all rows match
@@ -346,6 +359,11 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
 
   @Override
   public <T> Boolean startsWith(Bound<T> term, Literal<T> lit) {
+    if (term instanceof BoundCollate) {
+      // collation order does not keep prefixes together
+      return ROWS_MIGHT_MATCH;
+    }
+
     if (term instanceof BoundTransform && !((BoundTransform<?, ?>) term).transform().isIdentity()) {
       // truncate must be rewritten in binding. the result is either always or never compatible
       return ROWS_MIGHT_MATCH;
@@ -389,6 +407,10 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
 
   @Override
   public <T> Boolean notStartsWith(Bound<T> term, Literal<T> lit) {
+    if (term instanceof BoundCollate) {
+      return ROWS_MIGHT_MATCH;
+    }
+
     // the only transforms that produce strings are truncate and identity, which work with this
     int id = term.ref().fieldId();
     if (mayContainNull(id)) {
@@ -465,6 +487,8 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
       return transformLowerBound((BoundTransform<?, T>) term);
     } else if (term instanceof BoundExtract) {
       return extractLowerBound((BoundExtract<T>) term);
+    } else if (term instanceof BoundCollate) {
+      return collateLowerBound((BoundCollate<T>) term);
     } else {
       return null;
     }
@@ -477,6 +501,8 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
       return transformUpperBound((BoundTransform<?, T>) term);
     } else if (term instanceof BoundExtract) {
       return extractUpperBound((BoundExtract<T>) term);
+    } else if (term instanceof BoundCollate) {
+      return collateUpperBound((BoundCollate<T>) term);
     } else {
       return null;
     }
@@ -504,7 +530,7 @@ abstract class InclusiveEvalVisitor extends ExpressionVisitors.BoundVisitor<Bool
 
   /** Returns true if the expression term produces a non-null value for non-null input. */
   private boolean isNonNullPreserving(Bound<?> term) {
-    if (term instanceof BoundReference) {
+    if (term instanceof BoundReference || term instanceof BoundCollate) {
       return true;
     } else if (term instanceof BoundTransform<?, ?>) {
       // if the transform preserves order, then non-null values are mapped to non-null

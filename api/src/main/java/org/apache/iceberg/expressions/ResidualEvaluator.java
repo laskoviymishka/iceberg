@@ -236,8 +236,10 @@ public class ResidualEvaluator implements Serializable {
 
       // If there is no strict projection or if it evaluates to false, then return the predicate.
       List<PartitionField> parts = spec.getFieldsBySourceId(pred.ref().fieldId());
-      if (parts == null) {
-        return pred; // not associated inclusive a partition field, can't be evaluated
+      if (parts == null || pred.term() instanceof BoundCollate) {
+        // not associated with a partition field, or compares under a collation while partition
+        // values compare bytes: can't be evaluated
+        return pred;
       }
 
       for (PartitionField part : parts) {

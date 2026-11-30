@@ -139,6 +139,12 @@ public class Evaluator implements Serializable {
     @Override
     public <T> Boolean in(Bound<T> valueExpr, Set<T> literalSet) {
       T value = valueExpr.eval(struct);
+      if (value != null && valueExpr instanceof BoundCollate) {
+        // sets compare bytes; collated membership compares under the collation
+        java.util.Comparator<T> comparator = ((BoundCollate<T>) valueExpr).comparator();
+        return literalSet.stream().anyMatch(lit -> comparator.compare(value, lit) == 0);
+      }
+
       return value != null && literalSet.contains(value);
     }
 

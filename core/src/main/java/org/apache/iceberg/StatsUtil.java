@@ -44,7 +44,8 @@ import org.apache.iceberg.util.UnicodeUtil;
 
 class StatsUtil {
   // informational name of the content_stats struct for a stats-only field; stats resolve by ID
-  private static final String STATS_ONLY_FIELD_PREFIX = "_stats_field_";
+  private static final String STATS_ONLY_FIELD_PREFIX =
+      CollationStatsFields.STATS_ONLY_FIELD_PREFIX;
 
   private StatsUtil() {}
 
@@ -67,7 +68,11 @@ class StatsUtil {
           && field.dataType().isPrimitiveType()
           && tableSchema.findField(field.fieldId()) == null) {
         fields.add(
-            optional(field.fieldId(), STATS_ONLY_FIELD_PREFIX + field.fieldId(), field.dataType()));
+            optional(
+                field.fieldId(),
+                STATS_ONLY_FIELD_PREFIX + field.fieldId(),
+                field.dataType(),
+                StatsFieldParser.toJson(field)));
       }
     }
 

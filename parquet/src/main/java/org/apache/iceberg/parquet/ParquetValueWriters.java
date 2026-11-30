@@ -33,12 +33,14 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.apache.avro.util.Utf8;
+import org.apache.iceberg.CollationMetrics;
 import org.apache.iceberg.DoubleFieldMetrics;
 import org.apache.iceberg.FieldMetrics;
 import org.apache.iceberg.FloatFieldMetrics;
 import org.apache.iceberg.GeometryFieldMetrics;
 import org.apache.iceberg.StructLike;
 import org.apache.iceberg.ValueSizeFieldMetrics;
+import org.apache.iceberg.collation.CollationName;
 import org.apache.iceberg.deletes.PositionDelete;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableList;
@@ -411,6 +413,47 @@ public class ParquetValueWriters {
     }
   }
 
+  /**
+   * Wraps the writer of a collated string field so that it also collects the field's bounds under
+   * its collation and its code-point range. Values are written unchanged.
+   */
+  public static <T> ParquetValueWriter<T> collated(
+      ParquetValueWriter<T> writer, int fieldId, CollationName collation) {
+    return new CollatedWriter<>(writer, new CollationMetrics.Collector(fieldId, collation));
+  }
+
+  private static class CollatedWriter<T> implements ParquetValueWriter<T> {
+    private final ParquetValueWriter<T> writer;
+    private final CollationMetrics.Collector collector;
+
+    private CollatedWriter(ParquetValueWriter<T> writer, CollationMetrics.Collector collector) {
+      this.writer = writer;
+      this.collector = collector;
+    }
+
+    @Override
+    public void write(int repetitionLevel, T value) {
+      writer.write(repetitionLevel, value);
+      // engines pass CharSequence, Utf8 or their own string type; all render the original value
+      collector.update(value != null ? value.toString() : null);
+    }
+
+    @Override
+    public List<TripleWriter<?>> columns() {
+      return writer.columns();
+    }
+
+    @Override
+    public void setColumnStore(ColumnWriteStore columnStore) {
+      writer.setColumnStore(columnStore);
+    }
+
+    @Override
+    public Stream<FieldMetrics<?>> metrics() {
+      return Stream.concat(writer.metrics(), Stream.of(collector.metrics()));
+    }
+  }
+
   private static class StringWriter extends PrimitiveWriter<CharSequence> {
     private StringWriter(ColumnDescriptor desc) {
       super(desc);
@@ -510,6 +553,11 @@ public class ParquetValueWriters {
     }
 
     private FieldMetrics<?> addNulls(FieldMetrics<?> metrics) {
+      if (metrics instanceof CollationMetrics.FieldMetricsForCollation) {
+        // stats-only bounds, not the column's: keep the type so the writer can route them
+        return metrics;
+      }
+
       long updatedNullValueCount =
           metrics.nullValueCount() < 0
               ? metrics.nullValueCount()

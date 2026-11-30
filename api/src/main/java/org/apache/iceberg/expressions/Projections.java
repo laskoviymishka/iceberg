@@ -201,8 +201,9 @@ public class Projections {
     @SuppressWarnings("unchecked")
     public <T> Expression predicate(BoundPredicate<T> pred) {
       Collection<PartitionField> parts = spec().getFieldsBySourceId(pred.ref().fieldId());
-      if (parts == null) {
-        // the predicate has no partition column
+      if (parts == null || pred.term() instanceof BoundCollate) {
+        // the predicate has no partition column, or compares under a collation while partition
+        // values compare UTF-8 bytes
         return Expressions.alwaysTrue();
       }
 
@@ -235,8 +236,8 @@ public class Projections {
     @SuppressWarnings("unchecked")
     public <T> Expression predicate(BoundPredicate<T> pred) {
       Collection<PartitionField> parts = spec().getFieldsBySourceId(pred.ref().fieldId());
-      if (parts == null) {
-        // the predicate has no partition column
+      if (parts == null || pred.term() instanceof BoundCollate) {
+        // the predicate has no partition column, or compares under a collation
         return Expressions.alwaysFalse();
       }
 
