@@ -44,6 +44,7 @@ import org.apache.iceberg.parquet.TripleWriter;
 import org.apache.iceberg.parquet.VariantWriterBuilder;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.Lists;
+import org.apache.iceberg.spark.SparkCollations;
 import org.apache.iceberg.spark.SparkSchemaUtil;
 import org.apache.iceberg.types.TypeUtil;
 import org.apache.iceberg.types.Types;
@@ -92,14 +93,39 @@ public class SparkParquetWriters {
         ParquetWithSparkSchemaVisitor.visit(
             dfSchema != null ? dfSchema : SparkSchemaUtil.convert(icebergSchema),
             type,
-            new WriteBuilder(type));
+            new WriteBuilder(type, icebergSchema));
   }
 
   private static class WriteBuilder extends ParquetWithSparkSchemaVisitor<ParquetValueWriter<?>> {
     private final MessageType type;
+    private final Schema icebergSchema;
 
-    WriteBuilder(MessageType type) {
+    WriteBuilder(MessageType type, Schema icebergSchema) {
       this.type = type;
+      this.icebergSchema = icebergSchema;
+    }
+
+    /** The collation of a string column, from the table schema or else from the Spark type. */
+    private org.apache.iceberg.collation.CollationName collation(
+        DataType sType, PrimitiveType primitive) {
+      org.apache.iceberg.collation.CollationName collation = null;
+      if (icebergSchema != null && primitive.getId() != null) {
+        org.apache.iceberg.types.Types.NestedField field =
+            icebergSchema.findField(primitive.getId().intValue());
+        collation = field != null ? field.collation() : null;
+      } else if (SparkCollations.isCollated(sType)) {
+        try {
+          collation = SparkCollations.toIceberg(sType);
+        } catch (UnsupportedOperationException e) {
+          collation = null;
+        }
+      }
+
+      return collation != null
+              && collation.needsCollationBounds()
+              && org.apache.iceberg.collation.Collations.isSupported(collation)
+          ? collation
+          : null;
     }
 
     @Override
@@ -303,12 +329,17 @@ public class SparkParquetWriters {
       LogicalTypeAnnotation logicalTypeAnnotation = primitive.getLogicalTypeAnnotation();
 
       if (logicalTypeAnnotation != null) {
-        return logicalTypeAnnotation
-            .accept(new LogicalTypeAnnotationParquetValueWriterVisitor(desc, primitive))
-            .orElseThrow(
-                () ->
-                    new UnsupportedOperationException(
-                        "Unsupported logical type: " + primitive.getLogicalTypeAnnotation()));
+        ParquetValueWriter<?> writer =
+            logicalTypeAnnotation
+                .accept(new LogicalTypeAnnotationParquetValueWriterVisitor(desc, primitive))
+                .orElseThrow(
+                    () ->
+                        new UnsupportedOperationException(
+                            "Unsupported logical type: " + primitive.getLogicalTypeAnnotation()));
+        org.apache.iceberg.collation.CollationName collation = collation(sType, primitive);
+        return collation != null && primitive.getId() != null
+            ? ParquetValueWriters.collated(writer, primitive.getId().intValue(), collation)
+            : writer;
       }
 
       switch (primitive.getPrimitiveTypeName()) {

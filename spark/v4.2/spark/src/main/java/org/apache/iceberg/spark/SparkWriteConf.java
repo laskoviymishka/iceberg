@@ -173,7 +173,8 @@ public class SparkWriteConf {
       Preconditions.checkArgument(
           explicitId == SortOrder.unsorted().orderId()
               || table.sortOrders().containsKey(explicitId),
-          "Cannot use output sort order id %s because the table does not contain a sort order with that id",
+          "Cannot use output sort order id %s because the table does not contain a sort order with"
+              + " that id",
           explicitId);
       return explicitId;
     }
@@ -489,6 +490,8 @@ public class SparkWriteConf {
     Map<String, String> writeProperties = Maps.newHashMap();
     writeProperties.putAll(dataWriteProperties());
     writeProperties.putAll(deleteWriteProperties());
+    // maps collated fields to the stats-only fields that hold their collation bounds
+    writeProperties.putAll(org.apache.iceberg.CollationMetrics.writerProperties(table));
     return writeProperties;
   }
 

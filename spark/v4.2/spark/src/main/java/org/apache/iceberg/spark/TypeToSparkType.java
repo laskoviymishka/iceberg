@@ -72,7 +72,7 @@ class TypeToSparkType extends TypeUtil.SchemaVisitor<DataType> {
     List<StructField> sparkFields = Lists.newArrayListWithExpectedSize(fieldResults.size());
     for (int i = 0; i < fields.size(); i += 1) {
       Types.NestedField field = fields.get(i);
-      DataType type = fieldResults.get(i);
+      DataType type = collated(fieldResults.get(i), field.collation());
       Metadata metadata = fieldMetadata(field.fieldId());
       StructField sparkField =
           StructField.apply(field.name(), type, field.isOptional(), metadata)
@@ -109,12 +109,19 @@ class TypeToSparkType extends TypeUtil.SchemaVisitor<DataType> {
 
   @Override
   public DataType list(Types.ListType list, DataType elementResult) {
-    return ArrayType$.MODULE$.apply(elementResult, list.isElementOptional());
+    return ArrayType$.MODULE$.apply(
+        collated(elementResult, list.elementCollation()), list.isElementOptional());
   }
 
   @Override
   public DataType map(Types.MapType map, DataType keyResult, DataType valueResult) {
-    return MapType$.MODULE$.apply(keyResult, valueResult, map.isValueOptional());
+    return MapType$.MODULE$.apply(
+        keyResult, collated(valueResult, map.valueCollation()), map.isValueOptional());
+  }
+
+  private static DataType collated(
+      DataType type, org.apache.iceberg.collation.CollationName collation) {
+    return collation != null ? SparkCollations.toSpark(collation) : type;
   }
 
   @Override

@@ -42,11 +42,13 @@ import static org.apache.iceberg.expressions.Expressions.truncate;
 import static org.apache.iceberg.expressions.Expressions.year;
 
 import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.iceberg.collation.CollationName;
 import org.apache.iceberg.expressions.Expression;
 import org.apache.iceberg.expressions.Expression.Operation;
 import org.apache.iceberg.expressions.Expressions;
@@ -55,6 +57,7 @@ import org.apache.iceberg.expressions.UnboundTerm;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableMap;
 import org.apache.iceberg.relocated.com.google.common.collect.ImmutableSet;
+import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.util.NaNUtil;
 import org.apache.iceberg.util.Pair;
 import org.apache.spark.sql.connector.expressions.Literal;
@@ -126,6 +129,10 @@ public class SparkV2Filters {
   @SuppressWarnings({"checkstyle:CyclomaticComplexity", "checkstyle:MethodLength"})
   public static Expression convert(Predicate predicate) {
     Operation op = FILTERS.get(predicate.name());
+    if (op != null && hasCollatedLiteral(predicate)) {
+      return convertCollated(predicate, op);
+    }
+
     if (op != null) {
       switch (op) {
         case TRUE:
@@ -307,6 +314,99 @@ public class SparkV2Filters {
     }
 
     return null;
+  }
+
+  /**
+   * Whether a leaf predicate compares under a collation. Spark pushes predicates on collated
+   * columns with no other marker than the collated string type of their literals.
+   */
+  private static boolean hasCollatedLiteral(Predicate predicate) {
+    for (org.apache.spark.sql.connector.expressions.Expression child : predicate.children()) {
+      if (child instanceof Literal && SparkCollations.isCollated(((Literal<?>) child).dataType())) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /**
+   * Converts a comparison under a collation to an Iceberg predicate on a collate term. A collated
+   * predicate must never become a plain Iceberg predicate: those compare UTF-8 bytes and would
+   * prune with byte-order bounds, skipping files that hold matching rows.
+   */
+  @SuppressWarnings("checkstyle:CyclomaticComplexity")
+  private static Expression convertCollated(Predicate predicate, Operation op) {
+    CollationName collation = null;
+    String column = null;
+    List<Object> values = Lists.newArrayList();
+    boolean literalOnLeft = false;
+    org.apache.spark.sql.connector.expressions.Expression[] children = predicate.children();
+    for (int i = 0; i < children.length; i += 1) {
+      org.apache.spark.sql.connector.expressions.Expression child = children[i];
+      if (child instanceof Literal) {
+        Literal<?> literal = (Literal<?>) child;
+        if (literal.value() == null) {
+          return null;
+        }
+
+        if (SparkCollations.isCollated(literal.dataType())) {
+          CollationName literalCollation;
+          try {
+            literalCollation = SparkCollations.toIceberg(literal.dataType());
+          } catch (UnsupportedOperationException e) {
+            return null; // no Iceberg collation: Spark evaluates it
+          }
+
+          if (collation != null && !collation.equals(literalCollation)) {
+            return null;
+          }
+
+          collation = literalCollation;
+        }
+
+        values.add(convertLiteral(literal));
+        literalOnLeft = literalOnLeft || i == 0;
+      } else if (child instanceof NamedReference && column == null) {
+        column = SparkUtil.toColumnName((NamedReference) child);
+      } else {
+        return null;
+      }
+    }
+
+    if (column == null || collation == null || values.isEmpty()) {
+      return null;
+    }
+
+    UnboundTerm<Object> term = Expressions.collate(column, collation.toString());
+    Object value = values.get(0);
+    switch (op) {
+      case EQ:
+        return values.size() == 1 ? equal(term, value) : null;
+      case NOT_EQ:
+        return values.size() == 1 ? and(notNull(term), notEqual(term, value)) : null;
+      case LT:
+        return values.size() == 1
+            ? (literalOnLeft ? greaterThan(term, value) : lessThan(term, value))
+            : null;
+      case LT_EQ:
+        return values.size() == 1
+            ? (literalOnLeft ? greaterThanOrEqual(term, value) : lessThanOrEqual(term, value))
+            : null;
+      case GT:
+        return values.size() == 1
+            ? (literalOnLeft ? lessThan(term, value) : greaterThan(term, value))
+            : null;
+      case GT_EQ:
+        return values.size() == 1
+            ? (literalOnLeft ? lessThanOrEqual(term, value) : greaterThanOrEqual(term, value))
+            : null;
+      case IN:
+        return in(term, values);
+      default:
+        // prefix and substring predicates do not map to collation order; Spark evaluates them
+        return null;
+    }
   }
 
   private static Pair<UnboundTerm<Object>, Object> predicateChildren(Predicate predicate) {

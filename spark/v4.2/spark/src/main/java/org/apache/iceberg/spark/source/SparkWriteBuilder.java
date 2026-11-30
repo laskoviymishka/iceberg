@@ -128,6 +128,8 @@ class SparkWriteBuilder implements WriteBuilder, SupportsDynamicOverwrite, Suppo
 
   @Override
   public Write build() {
+    // stats-only fields for collation bounds must exist before files are written
+    SparkCollationStats.prepareWrite(table);
     validateRowLineage();
     Schema writeSchema = mergeSchema ? mergeAndValidateWriteSchema() : validateWriteSchema();
     SparkUtil.validatePartitionTransforms(table.spec());
