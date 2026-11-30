@@ -28,6 +28,7 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.apache.iceberg.Schema;
+import org.apache.iceberg.collation.CollationName;
 import org.apache.iceberg.expressions.Expressions;
 import org.apache.iceberg.expressions.Literal;
 import org.apache.iceberg.relocated.com.google.common.base.Joiner;
@@ -712,19 +713,19 @@ public class Types {
 
   public static class NestedField implements Serializable {
     public static NestedField optional(int id, String name, Type type) {
-      return new NestedField(true, id, name, type, null, null, null);
+      return new NestedField(true, id, name, type, null, null, null, null);
     }
 
     public static NestedField optional(int id, String name, Type type, String doc) {
-      return new NestedField(true, id, name, type, doc, null, null);
+      return new NestedField(true, id, name, type, doc, null, null, null);
     }
 
     public static NestedField required(int id, String name, Type type) {
-      return new NestedField(false, id, name, type, null, null, null);
+      return new NestedField(false, id, name, type, null, null, null, null);
     }
 
     public static NestedField required(int id, String name, Type type, String doc) {
-      return new NestedField(false, id, name, type, doc, null, null);
+      return new NestedField(false, id, name, type, doc, null, null, null);
     }
 
     /**
@@ -734,7 +735,7 @@ public class Types {
      */
     @Deprecated
     public static NestedField of(int id, boolean isOptional, String name, Type type) {
-      return new NestedField(isOptional, id, name, type, null, null, null);
+      return new NestedField(isOptional, id, name, type, null, null, null, null);
     }
 
     /**
@@ -744,7 +745,7 @@ public class Types {
      */
     @Deprecated
     public static NestedField of(int id, boolean isOptional, String name, Type type, String doc) {
-      return new NestedField(isOptional, id, name, type, doc, null, null);
+      return new NestedField(isOptional, id, name, type, doc, null, null, null);
     }
 
     public static Builder from(NestedField field) {
@@ -771,6 +772,7 @@ public class Types {
       private String doc = null;
       private Literal<?> initialDefault = null;
       private Literal<?> writeDefault = null;
+      private CollationName collation = null;
 
       private Builder() {}
 
@@ -787,6 +789,7 @@ public class Types {
         this.doc = toCopy.doc;
         this.initialDefault = toCopy.initialDefault;
         this.writeDefault = toCopy.writeDefault;
+        this.collation = toCopy.collation;
       }
 
       public Builder asRequired() {
@@ -854,10 +857,21 @@ public class Types {
         return this;
       }
 
+      /** Sets the collation of a string field; null means UTF-8 byte order. */
+      public Builder withCollation(CollationName fieldCollation) {
+        this.collation = fieldCollation;
+        return this;
+      }
+
+      public Builder withCollation(String fieldCollation) {
+        return withCollation(CollationName.parseNullable(fieldCollation));
+      }
+
       public NestedField build() {
         Preconditions.checkNotNull(id, "Id cannot be null");
         // the constructor validates the other fields
-        return new NestedField(isOptional, id, name, type, doc, initialDefault, writeDefault);
+        return new NestedField(
+            isOptional, id, name, type, doc, initialDefault, writeDefault, collation);
       }
     }
 
@@ -868,6 +882,7 @@ public class Types {
     private final String doc;
     private final Literal<?> initialDefault;
     private final Literal<?> writeDefault;
+    private final CollationName collation;
 
     private NestedField(
         boolean isOptional,
@@ -876,13 +891,20 @@ public class Types {
         Type type,
         String doc,
         Literal<?> initialDefault,
-        Literal<?> writeDefault) {
+        Literal<?> writeDefault,
+        CollationName collation) {
       Preconditions.checkNotNull(name, "Name cannot be null");
       Preconditions.checkNotNull(type, "Type cannot be null");
       Preconditions.checkArgument(
           isOptional || !type.equals(UnknownType.get()),
           "Cannot create required field with unknown type: %s",
           name);
+      Preconditions.checkArgument(
+          collation == null || type.typeId() == Type.TypeID.STRING,
+          "Cannot set collation %s on non-string field %s: %s",
+          collation,
+          name,
+          type);
       this.isOptional = isOptional;
       this.id = id;
       this.name = name;
@@ -890,6 +912,7 @@ public class Types {
       this.doc = doc;
       this.initialDefault = castDefault(initialDefault, type);
       this.writeDefault = castDefault(writeDefault, type);
+      this.collation = collation;
     }
 
     private static Literal<?> castDefault(Literal<?> defaultValue, Type type) {
@@ -914,7 +937,7 @@ public class Types {
       if (isOptional) {
         return this;
       }
-      return new NestedField(true, id, name, type, doc, initialDefault, writeDefault);
+      return new NestedField(true, id, name, type, doc, initialDefault, writeDefault, collation);
     }
 
     public boolean isRequired() {
@@ -925,7 +948,7 @@ public class Types {
       if (!isOptional) {
         return this;
       }
-      return new NestedField(false, id, name, type, doc, initialDefault, writeDefault);
+      return new NestedField(false, id, name, type, doc, initialDefault, writeDefault, collation);
     }
 
     /**
@@ -933,7 +956,8 @@ public class Types {
      */
     @Deprecated
     public NestedField withFieldId(int newId) {
-      return new NestedField(isOptional, newId, name, type, doc, initialDefault, writeDefault);
+      return new NestedField(
+          isOptional, newId, name, type, doc, initialDefault, writeDefault, collation);
     }
 
     public int fieldId() {
@@ -968,10 +992,29 @@ public class Types {
       return writeDefault != null ? writeDefault.value() : null;
     }
 
+    /**
+     * Returns the collation that defines how values of this string field compare, or null for UTF-8
+     * byte order. Collations do not change how values are stored.
+     */
+    public CollationName collation() {
+      return collation;
+    }
+
+    /** Returns a copy of this field with the given collation. */
+    public NestedField withCollation(CollationName newCollation) {
+      if (Objects.equals(collation, newCollation)) {
+        return this;
+      }
+
+      return new NestedField(
+          isOptional, id, name, type, doc, initialDefault, writeDefault, newCollation);
+    }
+
     @Override
     public String toString() {
       return String.format(
               Locale.ROOT, "%d: %s: %s %s", id, name, isOptional ? "optional" : "required", type)
+          + (collation != null ? " collate " + collation : "")
           + (doc != null ? " (" + doc + ")" : "");
     }
 
@@ -998,13 +1041,15 @@ public class Types {
         return false;
       } else if (!Objects.equals(writeDefault, that.writeDefault)) {
         return false;
+      } else if (!Objects.equals(collation, that.collation)) {
+        return false;
       }
       return true;
     }
 
     @Override
     public int hashCode() {
-      return Objects.hash(NestedField.class, id, isOptional, name, type);
+      return Objects.hash(NestedField.class, id, isOptional, name, type, collation);
     }
   }
 
@@ -1351,6 +1396,20 @@ public class Types {
       return elementField.isOptional;
     }
 
+    /** Returns the collation of string elements, or null for UTF-8 byte order. */
+    public CollationName elementCollation() {
+      return elementField.collation();
+    }
+
+    /** Returns a copy of this list type with the given element collation. */
+    public ListType withElementCollation(CollationName collation) {
+      if (Objects.equals(elementField.collation(), collation)) {
+        return this;
+      }
+
+      return new ListType(elementField.withCollation(collation));
+    }
+
     @Override
     public TypeID typeId() {
       return TypeID.LIST;
@@ -1416,6 +1475,8 @@ public class Types {
     private transient List<NestedField> fields = null;
 
     private MapType(NestedField keyField, NestedField valueField) {
+      Preconditions.checkArgument(
+          keyField.collation() == null, "Map keys cannot have a collation: %s", keyField);
       this.keyField = keyField;
       this.valueField = valueField;
     }
@@ -1467,6 +1528,20 @@ public class Types {
 
     public boolean isValueOptional() {
       return valueField.isOptional;
+    }
+
+    /** Returns the collation of string values, or null for UTF-8 byte order. */
+    public CollationName valueCollation() {
+      return valueField.collation();
+    }
+
+    /** Returns a copy of this map type with the given value collation. */
+    public MapType withValueCollation(CollationName collation) {
+      if (Objects.equals(valueField.collation(), collation)) {
+        return this;
+      }
+
+      return new MapType(keyField, valueField.withCollation(collation));
     }
 
     @Override

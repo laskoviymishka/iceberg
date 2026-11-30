@@ -672,6 +672,13 @@ public class PartitionSpec implements Serializable {
             "Invalid source type %s for transform: %s",
             sourceType,
             transform);
+        Types.NestedField sourceField = schema.findField(field.sourceId());
+        ValidationException.check(
+            sourceField.collation() == null,
+            "Cannot partition by collated source field %s (collation %s): partition values compare"
+                + " by UTF-8 bytes",
+            sourceField.name(),
+            sourceField.collation());
         // The only valid parent types for a PartitionField are StructTypes. This must be checked
         // recursively.
         Integer parentId = parents.get(field.sourceId());

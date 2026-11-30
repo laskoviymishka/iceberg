@@ -59,6 +59,7 @@ public class Schema implements Serializable {
   private static final int DEFAULT_SCHEMA_ID = 0;
 
   @VisibleForTesting static final int DEFAULT_VALUES_MIN_FORMAT_VERSION = 3;
+  @VisibleForTesting static final int COLLATIONS_MIN_FORMAT_VERSION = 4;
 
   @VisibleForTesting
   static final Map<Type.TypeID, Integer> MIN_FORMAT_VERSIONS =
@@ -180,6 +181,11 @@ public class Schema implements Serializable {
         !Types.DoubleType.get().equals(field.type()) && !Types.FloatType.get().equals(field.type()),
         "Cannot add field %s as an identifier field: must not be float or double field",
         field.name());
+    Preconditions.checkArgument(
+        field.collation() == null,
+        "Cannot add field %s as an identifier field: collated fields compare by collation (%s)",
+        field.name(),
+        field.collation());
 
     // check whether the nested field is in a chain of required struct fields
     // exploring from root for better error message for list and map types
@@ -639,6 +645,16 @@ public class Schema implements Serializable {
             String.format(
                 "Invalid type for %s: %s is not supported until v%s",
                 schema.findColumnName(field.fieldId()), field.type(), minFormatVersion));
+      }
+
+      if (field.collation() != null && formatVersion < COLLATIONS_MIN_FORMAT_VERSION) {
+        problems.put(
+            field.fieldId(),
+            String.format(
+                "Invalid collation for %s: collations (%s) are not supported until v%s",
+                schema.findColumnName(field.fieldId()),
+                field.collation(),
+                COLLATIONS_MIN_FORMAT_VERSION));
       }
 
       if (field.initialDefault() != null && formatVersion < DEFAULT_VALUES_MIN_FORMAT_VERSION) {

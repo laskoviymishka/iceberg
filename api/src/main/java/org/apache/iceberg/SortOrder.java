@@ -36,6 +36,7 @@ import org.apache.iceberg.relocated.com.google.common.collect.Lists;
 import org.apache.iceberg.transforms.Transform;
 import org.apache.iceberg.transforms.Transforms;
 import org.apache.iceberg.types.Type;
+import org.apache.iceberg.types.Types;
 
 /** A sort order that defines how data and delete files should be ordered in a table. */
 public class SortOrder implements Serializable {
@@ -309,6 +310,13 @@ public class SortOrder implements Serializable {
           "Invalid source type %s for transform: %s",
           sourceType,
           field.transform());
+      Types.NestedField sourceField = schema.findField(field.sourceId());
+      ValidationException.check(
+          sourceField.collation() == null,
+          "Cannot sort by collated source field %s (collation %s): sort orders compare by UTF-8"
+              + " bytes",
+          sourceField.name(),
+          sourceField.collation());
     }
   }
 }

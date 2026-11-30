@@ -110,9 +110,11 @@ public abstract class FixupTypes extends TypeUtil.CustomOrderSchemaVisitor<Type>
       }
 
       if (list.isElementOptional()) {
-        return Types.ListType.ofOptional(list.elementId(), elementType);
+        return Types.ListType.ofOptional(list.elementId(), elementType)
+            .withElementCollation(list.elementCollation());
       } else {
-        return Types.ListType.ofRequired(list.elementId(), elementType);
+        return Types.ListType.ofRequired(list.elementId(), elementType)
+            .withElementCollation(list.elementCollation());
       }
 
     } finally {
@@ -137,9 +139,11 @@ public abstract class FixupTypes extends TypeUtil.CustomOrderSchemaVisitor<Type>
       }
 
       if (map.isValueOptional()) {
-        return Types.MapType.ofOptional(map.keyId(), map.valueId(), keyType, valueType);
+        return Types.MapType.ofOptional(map.keyId(), map.valueId(), keyType, valueType)
+            .withValueCollation(map.valueCollation());
       } else {
-        return Types.MapType.ofRequired(map.keyId(), map.valueId(), keyType, valueType);
+        return Types.MapType.ofRequired(map.keyId(), map.valueId(), keyType, valueType)
+            .withValueCollation(map.valueCollation());
       }
 
     } finally {

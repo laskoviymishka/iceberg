@@ -94,9 +94,11 @@ public class RestoreColumns extends SchemaWithPartnerVisitor<Type, Type> {
 
     if (elementResult != null) {
       if (list.isElementRequired()) {
-        return Types.ListType.ofRequired(list.elementId(), elementResult);
+        return Types.ListType.ofRequired(list.elementId(), elementResult)
+            .withElementCollation(list.elementCollation());
       } else {
-        return Types.ListType.ofOptional(list.elementId(), elementResult);
+        return Types.ListType.ofOptional(list.elementId(), elementResult)
+            .withElementCollation(list.elementCollation());
       }
     }
 
@@ -120,9 +122,11 @@ public class RestoreColumns extends SchemaWithPartnerVisitor<Type, Type> {
       keyType = keyType != null ? keyType : map.keyType();
       valueType = valueType != null ? valueType : map.valueType();
       if (map.isValueRequired()) {
-        return Types.MapType.ofRequired(map.keyId(), map.valueId(), keyType, valueType);
+        return Types.MapType.ofRequired(map.keyId(), map.valueId(), keyType, valueType)
+            .withValueCollation(map.valueCollation());
       } else {
-        return Types.MapType.ofOptional(map.keyId(), map.valueId(), keyType, valueType);
+        return Types.MapType.ofOptional(map.keyId(), map.valueId(), keyType, valueType)
+            .withValueCollation(map.valueCollation());
       }
     }
 

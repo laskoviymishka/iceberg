@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.apache.iceberg.collation.CollationName;
 import org.apache.iceberg.expressions.Literal;
 import org.apache.iceberg.mapping.MappingUtil;
 import org.apache.iceberg.mapping.NameMapping;
@@ -318,6 +319,53 @@ class SchemaUpdate implements UpdateSchema {
   }
 
   @Override
+  public UpdateSchema updateColumnCollation(String name, String newCollation) {
+    Types.NestedField field = findForUpdate(name);
+    Preconditions.checkArgument(field != null, "Cannot update missing column: %s", name);
+    Preconditions.checkArgument(
+        !deletes.contains(field.fieldId()),
+        "Cannot update a column that will be deleted: %s",
+        field.name());
+    Preconditions.checkArgument(
+        field.type().typeId() == Type.TypeID.STRING,
+        "Cannot set collation on non-string column %s: %s",
+        name,
+        field.type());
+
+    Integer parentId = idToParent.get(field.fieldId());
+    Types.NestedField parent = parentId != null ? schema.findField(parentId) : null;
+    Preconditions.checkArgument(
+        parent == null
+            || !parent.type().isMapType()
+            || parent.type().asMapType().keyId() != field.fieldId(),
+        "Cannot set collation on %s: map keys cannot have a collation",
+        name);
+
+    CollationName collation = CollationName.parseNullable(newCollation);
+    if (Objects.equals(field.collation(), collation)) {
+      return this;
+    }
+
+    if (collation != null && base != null) {
+      int fieldId = field.fieldId();
+      Preconditions.checkArgument(
+          base.spec().fields().stream().noneMatch(pf -> pf.sourceId() == fieldId),
+          "Cannot add collation to %s: field is a source of the current partition spec",
+          name);
+      Preconditions.checkArgument(
+          base.sortOrder().fields().stream().noneMatch(sf -> sf.sourceId() == fieldId),
+          "Cannot add collation to %s: field is a source of the default sort order",
+          name);
+    }
+
+    // merge with a rename or update, if present
+    Types.NestedField newField = Types.NestedField.from(field).withCollation(collation).build();
+    updates.put(field.fieldId(), newField);
+
+    return this;
+  }
+
+  @Override
   public UpdateSchema updateColumnDefault(String name, Literal<?> newDefault) {
     Types.NestedField field = findForUpdate(name);
     Preconditions.checkArgument(field != null, "Cannot update missing column: %s", name);
@@ -561,7 +609,8 @@ class SchemaUpdate implements UpdateSchema {
     for (String name : identifierFieldNames) {
       Preconditions.checkArgument(
           nameToId.containsKey(name),
-          "Cannot add field %s as an identifier field: not found in current schema or added columns",
+          "Cannot add field %s as an identifier field: not found in current schema or added"
+              + " columns",
           name);
       freshIdentifierFieldIds.add(nameToId.get(name));
     }
@@ -685,15 +734,20 @@ class SchemaUpdate implements UpdateSchema {
       boolean isElementOptional =
           elementUpdate != null ? elementUpdate.isOptional() : list.isElementOptional();
 
-      if (isElementOptional == elementField.isOptional() && list.elementType() == elementType) {
+      CollationName elementCollation =
+          elementUpdate != null ? elementUpdate.collation() : list.elementCollation();
+
+      if (isElementOptional == elementField.isOptional()
+          && list.elementType() == elementType
+          && Objects.equals(elementCollation, list.elementCollation())) {
         return list;
       }
 
-      if (isElementOptional) {
-        return Types.ListType.ofOptional(list.elementId(), elementType);
-      } else {
-        return Types.ListType.ofRequired(list.elementId(), elementType);
-      }
+      Types.ListType result =
+          isElementOptional
+              ? Types.ListType.ofOptional(list.elementId(), elementType)
+              : Types.ListType.ofRequired(list.elementId(), elementType);
+      return result.withElementCollation(elementCollation);
     }
 
     @Override
@@ -721,15 +775,20 @@ class SchemaUpdate implements UpdateSchema {
       boolean isValueOptional =
           valueUpdate != null ? valueUpdate.isOptional() : map.isValueOptional();
 
-      if (isValueOptional == map.isValueOptional() && map.valueType() == valueType) {
+      CollationName valueCollation =
+          valueUpdate != null ? valueUpdate.collation() : map.valueCollation();
+
+      if (isValueOptional == map.isValueOptional()
+          && map.valueType() == valueType
+          && Objects.equals(valueCollation, map.valueCollation())) {
         return map;
       }
 
-      if (isValueOptional) {
-        return Types.MapType.ofOptional(map.keyId(), map.valueId(), map.keyType(), valueType);
-      } else {
-        return Types.MapType.ofRequired(map.keyId(), map.valueId(), map.keyType(), valueType);
-      }
+      Types.MapType result =
+          isValueOptional
+              ? Types.MapType.ofOptional(map.keyId(), map.valueId(), map.keyType(), valueType)
+              : Types.MapType.ofRequired(map.keyId(), map.valueId(), map.keyType(), valueType);
+      return result.withValueCollation(valueCollation);
     }
 
     @Override
