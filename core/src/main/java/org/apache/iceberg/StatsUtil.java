@@ -43,7 +43,68 @@ import org.apache.iceberg.util.NaNUtil;
 import org.apache.iceberg.util.UnicodeUtil;
 
 class StatsUtil {
+  // informational name of the content_stats struct for a stats-only field; stats resolve by ID
+  private static final String STATS_ONLY_FIELD_PREFIX = "_stats_field_";
+
   private StatsUtil() {}
+
+  /**
+   * Returns a schema for content stats: the table schema plus one top-level field per stats-only
+   * field, using the stats-only field's ID and data type. Stats code resolves types and IDs through
+   * a schema, so this lets stats-only bounds flow through the same write, read and projection paths
+   * as column bounds.
+   *
+   * <p>REF-IMPL: the synthetic fields exist only in this schema, never in table metadata.
+   */
+  static Schema withStatsFields(Schema tableSchema, List<StatsField> statsFields) {
+    if (statsFields == null || statsFields.isEmpty()) {
+      return tableSchema;
+    }
+
+    List<Types.NestedField> fields = Lists.newArrayList(tableSchema.columns());
+    for (StatsField field : statsFields) {
+      if (field.dataType() != null
+          && field.dataType().isPrimitiveType()
+          && tableSchema.findField(field.fieldId()) == null) {
+        fields.add(
+            optional(field.fieldId(), STATS_ONLY_FIELD_PREFIX + field.fieldId(), field.dataType()));
+      }
+    }
+
+    return new Schema(tableSchema.schemaId(), fields, tableSchema.identifierFieldIds());
+  }
+
+  static Schema withStatsFields(TableMetadata metadata) {
+    return withStatsFields(metadata.schema(), metadata.statsFields());
+  }
+
+  /** Returns the stats schema for a table, or its schema if it has no stats-only fields. */
+  static Schema withStatsFields(Table table, Schema tableSchema) {
+    if (table instanceof HasTableOperations) {
+      TableMetadata current = ((HasTableOperations) table).operations().current();
+      if (current != null) {
+        return withStatsFields(tableSchema, current.statsFields());
+      }
+    }
+
+    return tableSchema;
+  }
+
+  static boolean isStatsOnlyField(Types.NestedField field) {
+    return field.name().startsWith(STATS_ONLY_FIELD_PREFIX);
+  }
+
+  /** IDs of the synthetic stats-only fields in a schema built by {@link #withStatsFields}. */
+  static java.util.Set<Integer> statsOnlyFieldIds(Schema statsSchema) {
+    java.util.Set<Integer> ids = new java.util.HashSet<>();
+    for (Types.NestedField field : statsSchema.columns()) {
+      if (isStatsOnlyField(field)) {
+        ids.add(field.fieldId());
+      }
+    }
+
+    return ids;
+  }
 
   private static final int NUM_RESERVED_FIELD_STATS_IDS = 200;
   private static final int METADATA_STATS_RANGE_START = 9_000;
@@ -161,6 +222,15 @@ class StatsUtil {
         if (fieldStruct != null) {
           fieldStructs.add(optional(baseId, fieldName, fieldStruct));
         }
+      }
+    }
+
+    // stats-only fields are not table columns, so the metrics config does not list them
+    for (int id : statsOnlyFieldIds(tableSchema)) {
+      Types.StructType fieldStruct =
+          fieldStatsStruct(tableSchema.findType(id), toBaseId(id), MetricsModes.Full.get());
+      if (fieldStruct != null) {
+        fieldStructs.add(optional(toBaseId(id), idToStatsName.get(id), fieldStruct));
       }
     }
 

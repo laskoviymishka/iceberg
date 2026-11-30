@@ -58,7 +58,8 @@ class RootManifestProducer {
   }
 
   void appendFile(DataFile dataFile) {
-    appendedDataFiles.add(TrackedFileAdapters.asTrackedFile(dataFile, ops.current().schema()));
+    appendedDataFiles.add(
+        TrackedFileAdapters.asTrackedFile(dataFile, StatsUtil.withStatsFields(ops.current())));
   }
 
   TrackedFile apply(TableMetadata base, Snapshot parent, long attemptSequenceNumber) {
@@ -122,7 +123,7 @@ class RootManifestProducer {
   private V4ManifestWriter newRootWriter(TableMetadata base, long sequenceNumber, long firstRowId) {
     // always use the latest stats type to prevent dropping stats from new files in the root
     Types.StructType statsType =
-        StatsUtil.statsWriteSchema(base.schema(), MetricsConfig.forTable(base));
+        StatsUtil.statsWriteSchema(StatsUtil.withStatsFields(base), MetricsConfig.forTable(base));
     return V4ManifestWriter.createRoot(
         newRootOutputFile(),
         base.specsById(),
@@ -146,7 +147,7 @@ class RootManifestProducer {
       ImmutableList.Builder<TrackedFile> deleteManifests = ImmutableList.builder();
 
       try (V4ManifestReader reader =
-          V4ManifestReader.builder(root, io, meta.schema(), meta.specsById())
+          V4ManifestReader.builder(root, io, StatsUtil.withStatsFields(meta), meta.specsById())
               .tableLocation(meta.location())
               .metricsConfig(MetricsConfig.forTable(meta))
               .build()) {

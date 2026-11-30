@@ -112,6 +112,7 @@ public class TableMetadataParser {
   static final String STATISTICS = "statistics";
   static final String PARTITION_STATISTICS = "partition-statistics";
   static final String ENCRYPTION_KEYS = "encryption-keys";
+  static final String STATS_FIELDS = "stats-fields";
   static final String NEXT_ROW_ID = "next-row-id";
   static final int MIN_NULL_CURRENT_SNAPSHOT_VERSION = 3;
 
@@ -237,6 +238,14 @@ public class TableMetadataParser {
       generator.writeArrayFieldStart(ENCRYPTION_KEYS);
       for (EncryptedKey key : metadata.encryptionKeys()) {
         EncryptedKeyParser.toJson(key, generator);
+      }
+      generator.writeEndArray();
+    }
+
+    if (!metadata.statsFields().isEmpty()) {
+      generator.writeArrayFieldStart(STATS_FIELDS);
+      for (StatsField field : metadata.statsFields()) {
+        StatsFieldParser.toJson(field, generator);
       }
       generator.writeEndArray();
     }
@@ -495,6 +504,13 @@ public class TableMetadataParser {
       keys = List.of();
     }
 
+    List<StatsField> statsFields;
+    if (node.has(STATS_FIELDS)) {
+      statsFields = JsonUtil.getObjectList(STATS_FIELDS, node, StatsFieldParser::fromJson);
+    } else {
+      statsFields = List.of();
+    }
+
     Map<String, SnapshotRef> refs;
     if (node.has(REFS)) {
       refs = refsFromJson(node.get(REFS));
@@ -586,7 +602,8 @@ public class TableMetadataParser {
         partitionStatisticsFiles,
         lastRowId,
         keys,
-        ImmutableList.of() /* no changes from the file */);
+        ImmutableList.of() /* no changes from the file */,
+        statsFields);
   }
 
   private static Map<String, SnapshotRef> refsFromJson(JsonNode refMap) {

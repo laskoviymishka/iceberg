@@ -22,6 +22,7 @@ import java.util.List;
 import org.apache.iceberg.io.CloseableIterable;
 import org.apache.iceberg.io.FileIO;
 import org.apache.iceberg.relocated.com.google.common.base.Preconditions;
+import org.apache.iceberg.relocated.com.google.common.collect.Sets;
 import org.apache.iceberg.types.TypeUtil;
 
 public class DataTableScan extends BaseTableScan {
@@ -98,8 +99,9 @@ public class DataTableScan extends BaseTableScan {
 
   private FilePlanner newFilePlanner(Snapshot snapshot) {
     ManifestFile root = RootManifestFile.from(snapshot, table().location(), table().io());
+    Schema statsSchema = StatsUtil.withStatsFields(table(), tableSchema());
     FilePlanner planner =
-        new FilePlanner(table().io(), root, tableSchema(), specs())
+        new FilePlanner(table().io(), root, statsSchema, specs())
             .filterData(filter())
             .caseSensitive(isCaseSensitive())
             .scanMetrics(scanMetrics())
@@ -108,10 +110,13 @@ public class DataTableScan extends BaseTableScan {
             .planWith(shouldPlanWithExecutor() ? planExecutor() : null);
 
     if (shouldReturnColumnStats()) {
+      // REF-IMPL: stats-only fields are always kept with the projected columns' stats
       planner.projectStats(
-          columnsToKeepStats() != null
-              ? columnsToKeepStats()
-              : TypeUtil.getProjectedIds(tableSchema()));
+          Sets.union(
+              columnsToKeepStats() != null
+                  ? columnsToKeepStats()
+                  : TypeUtil.getProjectedIds(tableSchema()),
+              StatsUtil.statsOnlyFieldIds(statsSchema)));
     }
 
     return planner;

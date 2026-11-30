@@ -559,4 +559,40 @@ public interface MetadataUpdate extends Serializable {
       builder.removeEncryptionKey(keyId);
     }
   }
+
+  /** REF-IMPL: in-process only; there is no REST JSON form for this update yet. */
+  class AddStatsField implements MetadataUpdate {
+    private final StatsField field;
+
+    public AddStatsField(StatsField field) {
+      this.field = field;
+    }
+
+    public StatsField field() {
+      return field;
+    }
+
+    @Override
+    public void applyTo(TableMetadata.Builder builder) {
+      builder.addStatsField(field);
+    }
+  }
+
+  /** REF-IMPL: in-process only; there is no REST JSON form for this update yet. */
+  class RemoveStatsFields implements MetadataUpdate {
+    private final Set<Integer> fieldIds;
+
+    public RemoveStatsFields(Set<Integer> fieldIds) {
+      this.fieldIds = ImmutableSet.copyOf(fieldIds);
+    }
+
+    public Set<Integer> fieldIds() {
+      return fieldIds;
+    }
+
+    @Override
+    public void applyTo(TableMetadata.Builder builder) {
+      builder.removeStatsFields(fieldIds);
+    }
+  }
 }

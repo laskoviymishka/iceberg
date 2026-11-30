@@ -269,11 +269,69 @@ public class TableMetadata implements Serializable {
   private final List<MetadataUpdate> changes;
   private final long nextRowId;
   private final List<EncryptedKey> encryptionKeys;
+  private final List<StatsField> statsFields;
   private SerializableSupplier<List<Snapshot>> snapshotsSupplier;
   private volatile List<Snapshot> snapshots;
   private volatile Map<Long, Snapshot> snapshotsById;
   private volatile Map<String, SnapshotRef> refs;
   private volatile boolean snapshotsLoaded;
+
+  TableMetadata(
+      String metadataFileLocation,
+      int formatVersion,
+      String uuid,
+      String location,
+      long lastSequenceNumber,
+      long lastUpdatedMillis,
+      int lastColumnId,
+      int currentSchemaId,
+      List<Schema> schemas,
+      int defaultSpecId,
+      List<PartitionSpec> specs,
+      int lastAssignedPartitionId,
+      int defaultSortOrderId,
+      List<SortOrder> sortOrders,
+      Map<String, String> properties,
+      long currentSnapshotId,
+      List<Snapshot> snapshots,
+      SerializableSupplier<List<Snapshot>> snapshotsSupplier,
+      List<HistoryEntry> snapshotLog,
+      List<MetadataLogEntry> previousFiles,
+      Map<String, SnapshotRef> refs,
+      List<StatisticsFile> statisticsFiles,
+      List<PartitionStatisticsFile> partitionStatisticsFiles,
+      long nextRowId,
+      List<EncryptedKey> encryptionKeys,
+      List<MetadataUpdate> changes) {
+    this(
+        metadataFileLocation,
+        formatVersion,
+        uuid,
+        location,
+        lastSequenceNumber,
+        lastUpdatedMillis,
+        lastColumnId,
+        currentSchemaId,
+        schemas,
+        defaultSpecId,
+        specs,
+        lastAssignedPartitionId,
+        defaultSortOrderId,
+        sortOrders,
+        properties,
+        currentSnapshotId,
+        snapshots,
+        snapshotsSupplier,
+        snapshotLog,
+        previousFiles,
+        refs,
+        statisticsFiles,
+        partitionStatisticsFiles,
+        nextRowId,
+        encryptionKeys,
+        changes,
+        ImmutableList.of());
+  }
 
   @SuppressWarnings("checkstyle:CyclomaticComplexity")
   TableMetadata(
@@ -302,7 +360,8 @@ public class TableMetadata implements Serializable {
       List<PartitionStatisticsFile> partitionStatisticsFiles,
       long nextRowId,
       List<EncryptedKey> encryptionKeys,
-      List<MetadataUpdate> changes) {
+      List<MetadataUpdate> changes,
+      List<StatsField> statsFields) {
     Preconditions.checkArgument(
         specs != null && !specs.isEmpty(), "Partition specs cannot be null or empty");
     Preconditions.checkArgument(
@@ -355,6 +414,7 @@ public class TableMetadata implements Serializable {
     this.snapshotLog = snapshotLog;
     this.previousFiles = previousFiles;
     this.encryptionKeys = encryptionKeys;
+    this.statsFields = statsFields != null ? statsFields : ImmutableList.of();
 
     // changes are carried through until metadata is read from a file
     this.changes = changes;
@@ -589,6 +649,11 @@ public class TableMetadata implements Serializable {
 
   public List<EncryptedKey> encryptionKeys() {
     return encryptionKeys;
+  }
+
+  /** Stats-only fields: field IDs that track stats for derived values that are not stored. */
+  public List<StatsField> statsFields() {
+    return statsFields;
   }
 
   /** Updates the schema */
@@ -923,6 +988,7 @@ public class TableMetadata implements Serializable {
     private boolean suppressHistoricalSnapshots = false;
     private long nextRowId;
     private final List<EncryptedKey> encryptionKeys;
+    private final List<StatsField> statsFields;
 
     // change tracking
     private final List<MetadataUpdate> changes;
@@ -964,6 +1030,7 @@ public class TableMetadata implements Serializable {
       this.snapshotLog = Lists.newArrayList();
       this.previousFiles = Lists.newArrayList();
       this.encryptionKeys = Lists.newArrayList();
+      this.statsFields = Lists.newArrayList();
       this.refs = Maps.newHashMap();
       this.statisticsFiles = Maps.newHashMap();
       this.partitionStatisticsFiles = Maps.newHashMap();
@@ -994,6 +1061,7 @@ public class TableMetadata implements Serializable {
       this.currentSnapshotId = base.currentSnapshotId;
       this.snapshots = Lists.newArrayList(base.snapshots());
       this.encryptionKeys = Lists.newArrayList(base.encryptionKeys);
+      this.statsFields = Lists.newArrayList(base.statsFields);
       this.changes = Lists.newArrayList(base.changes);
       this.startingChangeCount = changes.size();
 
@@ -1533,6 +1601,47 @@ public class TableMetadata implements Serializable {
       return this;
     }
 
+    /**
+     * Adds a stats-only field. Its ID must be new: stats-only fields take IDs from {@code
+     * last-column-id}, which is advanced to the field's ID.
+     */
+    public Builder addStatsField(StatsField field) {
+      Preconditions.checkArgument(
+          statsFields.stream().noneMatch(existing -> existing.fieldId() == field.fieldId()),
+          "Cannot add stats field %s: field ID already used by a stats field",
+          field);
+      Preconditions.checkArgument(
+          field.fieldId() > lastColumnId,
+          "Cannot add stats field %s: ID must be greater than last column ID %s",
+          field,
+          lastColumnId);
+      if (field instanceof StatsField.CollationValue) {
+        StatsField.CollationValue added = (StatsField.CollationValue) field;
+        Preconditions.checkArgument(
+            statsFields.stream()
+                .filter(StatsField.CollationValue.class::isInstance)
+                .map(StatsField.CollationValue.class::cast)
+                .noneMatch(f -> f.matches(added.sourceId(), added.collation(), added.version())),
+            "Cannot add stats field %s: a collation-value field for the same source, collation"
+                + " and version exists",
+            field);
+      }
+
+      statsFields.add(field);
+      this.lastColumnId = field.fieldId();
+      changes.add(new MetadataUpdate.AddStatsField(field));
+      return this;
+    }
+
+    /** Removes stats-only fields by ID; files that still carry stats for them lose that pruning. */
+    public Builder removeStatsFields(Set<Integer> fieldIds) {
+      if (statsFields.removeIf(field -> fieldIds.contains(field.fieldId()))) {
+        changes.add(new MetadataUpdate.RemoveStatsFields(fieldIds));
+      }
+
+      return this;
+    }
+
     public Builder discardChanges() {
       this.discardChanges = true;
       return this;
@@ -1612,7 +1721,8 @@ public class TableMetadata implements Serializable {
               .collect(Collectors.toList()),
           nextRowId,
           ImmutableList.copyOf(encryptionKeys),
-          discardChanges ? ImmutableList.of() : ImmutableList.copyOf(changes));
+          discardChanges ? ImmutableList.of() : ImmutableList.copyOf(changes),
+          ImmutableList.copyOf(statsFields));
     }
 
     private int addSchemaInternal(Schema schema, int newLastColumnId) {

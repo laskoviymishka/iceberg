@@ -190,7 +190,7 @@ public class SchemaParser {
         pretty);
   }
 
-  private static Type typeFromJson(JsonNode json) {
+  static Type typeFromJson(JsonNode json) {
     if (json.isTextual()) {
       return Types.fromTypeName(json.asText());
     } else if (json.isObject()) {
