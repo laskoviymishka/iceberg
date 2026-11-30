@@ -70,9 +70,11 @@ class ReassignDoc extends TypeUtil.CustomOrderSchemaVisitor<Type> {
     }
 
     if (list.isElementOptional()) {
-      return Types.ListType.ofOptional(list.elementId(), elementType);
+      return Types.ListType.ofOptional(list.elementId(), elementType)
+          .withElementCollation(list.elementCollation());
     } else {
-      return Types.ListType.ofRequired(list.elementId(), elementType);
+      return Types.ListType.ofRequired(list.elementId(), elementType)
+          .withElementCollation(list.elementCollation());
     }
   }
 
@@ -85,9 +87,11 @@ class ReassignDoc extends TypeUtil.CustomOrderSchemaVisitor<Type> {
     Type valueType = valueTypeFuture.get();
 
     if (map.isValueOptional()) {
-      return Types.MapType.ofOptional(keyId, valueId, keyType, valueType);
+      return Types.MapType.ofOptional(keyId, valueId, keyType, valueType)
+          .withValueCollation(map.valueCollation());
     } else {
-      return Types.MapType.ofRequired(keyId, valueId, keyType, valueType);
+      return Types.MapType.ofRequired(keyId, valueId, keyType, valueType)
+          .withValueCollation(map.valueCollation());
     }
   }
 

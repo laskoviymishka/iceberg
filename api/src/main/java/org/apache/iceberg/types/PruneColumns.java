@@ -175,9 +175,11 @@ class PruneColumns extends TypeUtil.SchemaVisitor<Type> {
     if (list.elementType() == elementResult) {
       return list;
     } else if (list.isElementOptional()) {
-      return Types.ListType.ofOptional(list.elementId(), elementResult);
+      return Types.ListType.ofOptional(list.elementId(), elementResult)
+          .withElementCollation(list.elementCollation());
     } else {
-      return Types.ListType.ofRequired(list.elementId(), elementResult);
+      return Types.ListType.ofRequired(list.elementId(), elementResult)
+          .withElementCollation(list.elementCollation());
     }
   }
 
@@ -187,9 +189,11 @@ class PruneColumns extends TypeUtil.SchemaVisitor<Type> {
     if (map.valueType() == valueResult) {
       return map;
     } else if (map.isValueOptional()) {
-      return Types.MapType.ofOptional(map.keyId(), map.valueId(), map.keyType(), valueResult);
+      return Types.MapType.ofOptional(map.keyId(), map.valueId(), map.keyType(), valueResult)
+          .withValueCollation(map.valueCollation());
     } else {
-      return Types.MapType.ofRequired(map.keyId(), map.valueId(), map.keyType(), valueResult);
+      return Types.MapType.ofRequired(map.keyId(), map.valueId(), map.keyType(), valueResult)
+          .withValueCollation(map.valueCollation());
     }
   }
 

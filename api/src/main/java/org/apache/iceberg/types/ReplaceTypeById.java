@@ -78,9 +78,11 @@ class ReplaceTypeById extends TypeUtil.SchemaVisitor<Type> {
     Type elementReplacement = replacementsById.getOrDefault(list.elementId(), elementResult);
     if (list.elementType() != elementReplacement) {
       if (list.isElementRequired()) {
-        return Types.ListType.ofRequired(list.elementId(), elementReplacement);
+        return Types.ListType.ofRequired(list.elementId(), elementReplacement)
+            .withElementCollation(list.elementCollation());
       } else {
-        return Types.ListType.ofOptional(list.elementId(), elementReplacement);
+        return Types.ListType.ofOptional(list.elementId(), elementReplacement)
+            .withElementCollation(list.elementCollation());
       }
     }
 
@@ -94,10 +96,12 @@ class ReplaceTypeById extends TypeUtil.SchemaVisitor<Type> {
     if (map.keyType() != keyReplacement || map.valueType() != valueReplacement) {
       if (map.isValueRequired()) {
         return Types.MapType.ofRequired(
-            map.keyId(), map.valueId(), keyReplacement, valueReplacement);
+                map.keyId(), map.valueId(), keyReplacement, valueReplacement)
+            .withValueCollation(map.valueCollation());
       } else {
         return Types.MapType.ofOptional(
-            map.keyId(), map.valueId(), keyReplacement, valueReplacement);
+                map.keyId(), map.valueId(), keyReplacement, valueReplacement)
+            .withValueCollation(map.valueCollation());
       }
     }
 

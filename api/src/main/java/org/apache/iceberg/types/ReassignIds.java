@@ -123,9 +123,11 @@ class ReassignIds extends TypeUtil.CustomOrderSchemaVisitor<Type> {
     try {
       Type elementType = TypeUtil.applyAssignedId(sourceElementId, elementTypeFuture.get());
       if (list.isElementOptional()) {
-        return Types.ListType.ofOptional(sourceElementId, elementType);
+        return Types.ListType.ofOptional(sourceElementId, elementType)
+            .withElementCollation(list.elementCollation());
       } else {
-        return Types.ListType.ofRequired(sourceElementId, elementType);
+        return Types.ListType.ofRequired(sourceElementId, elementType)
+            .withElementCollation(list.elementCollation());
       }
 
     } finally {
@@ -149,9 +151,11 @@ class ReassignIds extends TypeUtil.CustomOrderSchemaVisitor<Type> {
       Type valueType = TypeUtil.applyAssignedId(sourceValueId, valueTypeFuture.get());
 
       if (map.isValueOptional()) {
-        return Types.MapType.ofOptional(sourceKeyId, sourceValueId, keyType, valueType);
+        return Types.MapType.ofOptional(sourceKeyId, sourceValueId, keyType, valueType)
+            .withValueCollation(map.valueCollation());
       } else {
-        return Types.MapType.ofRequired(sourceKeyId, sourceValueId, keyType, valueType);
+        return Types.MapType.ofRequired(sourceKeyId, sourceValueId, keyType, valueType)
+            .withValueCollation(map.valueCollation());
       }
 
     } finally {

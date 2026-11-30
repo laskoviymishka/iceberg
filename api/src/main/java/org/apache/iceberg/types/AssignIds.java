@@ -73,9 +73,11 @@ class AssignIds extends TypeUtil.CustomOrderSchemaVisitor<Type> {
     int newId = idFor(list.elementId(), list.elementType());
     Type elementType = TypeUtil.applyAssignedId(newId, future.get());
     if (list.isElementOptional()) {
-      return Types.ListType.ofOptional(newId, elementType);
+      return Types.ListType.ofOptional(newId, elementType)
+          .withElementCollation(list.elementCollation());
     } else {
-      return Types.ListType.ofRequired(newId, elementType);
+      return Types.ListType.ofRequired(newId, elementType)
+          .withElementCollation(list.elementCollation());
     }
   }
 
@@ -86,9 +88,11 @@ class AssignIds extends TypeUtil.CustomOrderSchemaVisitor<Type> {
     Type keyType = TypeUtil.applyAssignedId(newKeyId, keyFuture.get());
     Type valueType = TypeUtil.applyAssignedId(newValueId, valueFuture.get());
     if (map.isValueOptional()) {
-      return Types.MapType.ofOptional(newKeyId, newValueId, keyType, valueType);
+      return Types.MapType.ofOptional(newKeyId, newValueId, keyType, valueType)
+          .withValueCollation(map.valueCollation());
     } else {
-      return Types.MapType.ofRequired(newKeyId, newValueId, keyType, valueType);
+      return Types.MapType.ofRequired(newKeyId, newValueId, keyType, valueType)
+          .withValueCollation(map.valueCollation());
     }
   }
 

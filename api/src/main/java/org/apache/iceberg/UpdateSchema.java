@@ -517,6 +517,29 @@ public interface UpdateSchema extends PendingUpdate<Schema> {
   UpdateSchema updateColumnDoc(String name, String newDoc);
 
   /**
+   * Update the collation of a string column, a list's string elements, or a map's string values.
+   *
+   * <p>Changing a collation is a metadata-only change: the field keeps its ID and type and data
+   * files are not rewritten. Collated fields cannot be partition sources, sort fields, or
+   * identifier fields, and map keys cannot have a collation.
+   *
+   * <p>The name is used to find the column to update using {@link Schema#findField(String)}. To
+   * update a list's elements or a map's values, use the element or value field name, for example
+   * {@code tags.element}.
+   *
+   * @param name name of the string field to update
+   * @param newCollation a collation name, for example {@code icu.en_US-ci}, or null to remove the
+   *     collation and compare by UTF-8 bytes
+   * @return this for method chaining
+   * @throws IllegalArgumentException If name doesn't identify a string field, the collation name is
+   *     invalid, or the field is used in a way that requires UTF-8 byte order
+   */
+  default UpdateSchema updateColumnCollation(String name, String newCollation) {
+    throw new UnsupportedOperationException(
+        this.getClass().getName() + " doesn't implement updateColumnCollation");
+  }
+
+  /**
    * Update the default value for a column.
    *
    * <p>The name is used to find the column to update using {@link Schema#findField(String)}.
